@@ -1,0 +1,66 @@
+"""Parallelize independent CPU fits without duplicating active trials or changing native math."""
+import argparse,concurrent.futures,heapq,json,os,subprocess,time
+from pathlib import Path
+F=Path(__file__).resolve().parents[1];SCORE='/home/gja/最终版_Benchmark_运行环境/envs/vc_map/bin/python';ap=argparse.ArgumentParser();ap.add_argument('model',choices=['CRISP']);a=ap.parse_args();MODEL=a.model;PY=str(F/'runtime/envs/npu_py310/bin/python');SCRIPT='crisp_native_trial_v4.py'
+ROSTER=json.loads((F/'sources/Priority96_Run_Status.json').read_text())['rows'];DATASETS=[x['dataset'] for x in ROSTER if x['model']==MODEL and x['status']=='REAL_PREDICTION_SCORED'];PANEL={x['dataset']:x for x in json.loads((F/'sources/Panel_Inventory.json').read_text())}
+def read(p):
+ for _ in range(3):
+  try:return json.loads(p.read_text()) if p.exists() else {}
+  except json.JSONDecodeError:time.sleep(.05)
+ return {}
+def alive(st):
+ try:return str(F) in Path('/proc',str(st.get('pid',-1)),'cmdline').read_bytes().decode(errors='replace')
+ except OSError:return False
+def live_native_job(job):
+ board,d,c,seed,phase=job
+ for p in Path('/proc').glob('[0-9]*/cmdline'):
+  try:
+   argv=p.read_bytes().decode().split('\0')
+   if not any(Path(v).name.startswith('crisp_native_trial') and v.endswith('.py') for v in argv):continue
+   flags={argv[i]:argv[i+1] for i in range(len(argv)-1) if argv[i].startswith('--')}
+   if all(flags.get(k)==v for k,v in {'--dataset':d,'--board':board,'--candidate':str(c),'--seed':str(seed),'--phase':phase}.items()):return True
+  except (OSError,UnicodeDecodeError):pass
+ return False
+
+def run(job):
+ board,d,c,seed,phase=job;out=F/'runs'/board/(d+'_'+MODEL)/(phase+'_c'+str(c)+'_s'+str(seed));out.mkdir(parents=True,exist_ok=True)
+ while not (out/'fit.json').exists() and (alive(read(out/'status.json')) or live_native_job(job)):time.sleep(10)
+ if not (out/'fit.json').exists():
+  old=read(out/'status.json')
+  if old:(out/('prior_attempt_'+str(time.time_ns())+'.json')).write_text(json.dumps(old,indent=2))
+  env=os.environ.copy();env.update({k:'8' for k in ['OMP_NUM_THREADS','MKL_NUM_THREADS','OPENBLAS_NUM_THREADS','NUMBA_NUM_THREADS']});env['PYTHONDONTWRITEBYTECODE']='1';env['NUMBA_CACHE_DIR']=str(F/'runtime/cache'/MODEL);env['JAX_COMPILATION_CACHE_DIR']=str(F/'runtime/cache/jax')
+  cmd=[PY,str(F/'code'/SCRIPT),'--dataset',d,'--board',board,'--candidate',str(c),'--seed',str(seed),'--phase',phase]
+  with (out/'execution.log').open('a') as log:
+   child=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT,env=env);(out/'process_handle.json').write_text(json.dumps(dict(pid=child.pid,command=cmd),indent=2));rc=child.wait();assert rc==0,dict(exit_code=rc,status=read(out/'status.json'))
+ if phase=='repeat' and not (out/'score_acceptance.json').exists():subprocess.run([SCORE,str(F/'code/score_expression_v2.py'),str(out),d,MODEL],check=True)
+ subprocess.run(['python3',str(F/'code/refresh_status.py')],check=True)
+ return read(out/'fit.json')
+state=dict(pid=os.getpid(),model=MODEL,status='PARALLEL_CPU_HPO_AND_THREE_SEED_PIPELINE',workers=3,datasets=DATASETS,errors=[])
+def save():state['updated_unix']=time.time();p=F/(MODEL+'_Queue_Status.json.tmp');p.write_text(json.dumps(state,indent=2));p.replace(F/(MODEL+'_Queue_Status.json'))
+pending=[];serial=0;hpo_done={};scheduled=set();completed=0
+def enqueue(job,priority):
+ global serial
+ serial+=1;heapq.heappush(pending,(priority,serial,job))
+for board in ['budget','best']:
+ for d in DATASETS:
+  for c in range(3):enqueue((board,d,c,44089,'hpo'),1 if board=='budget' else 3)
+save()
+with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+ active={}
+ while pending or active:
+  while pending and len(active)<3:
+   _,_,job=heapq.heappop(pending);active[pool.submit(run,job)]=job
+  future=next(concurrent.futures.as_completed(active));job=active.pop(future);board,d,c,seed,phase=job
+  try:fit=future.result()
+  except Exception as error:state['errors'].append(dict(job=job,error=repr(error)));fit={}
+  completed+=1
+  if phase=='hpo':
+   key=(board,d);hpo_done.setdefault(key,{})[c]=fit
+   if len(hpo_done[key])==3 and key not in scheduled:
+    candidates=hpo_done[key];values=[(x.get('best_validation_mse'),k) for k,x in candidates.items() if x.get('best_validation_mse') is not None];no_val=PANEL[d]['roles']['val']['rows']==0
+    if all(candidates.values()) and (no_val or len(values)==3):
+     choice=0 if no_val else min(values)[1];selection=dict(selected_candidate=choice,validation_results=values,test_used=False,no_validation_precommitted_default=no_val,protocol_version=2);(F/'configs'/(MODEL+'_'+board+'_'+d+'_selected.json')).write_text(json.dumps(selection,indent=2));scheduled.add(key)
+     for s in [11017,22039,33071]:enqueue((board,d,choice,s,'repeat'),0 if board=='budget' else 2)
+    else:state['errors'].append(dict(board=board,dataset=d,error='Not all3 native configurations yielded accepted fits/validation; final seeds not imputed'))
+  state.update(completed_trial_tasks=completed,active_tasks=len(active),pending_tasks=len(pending));save()
+state['status']='ATTEMPTS_FINISHED_REVIEW_REQUIRED' if state['errors'] else 'BOTH_BOARDS_THREE_SEEDS_SCORED';save()

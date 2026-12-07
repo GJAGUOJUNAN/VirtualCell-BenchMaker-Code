@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "Please cite the manuscript and repository commit."
+title: "VirtualCell-BenchMaker"
+type: software
+authors:
+  - family-names: Guo
+    given-names: "Jun'an"
+  - family-names: Wang
+    given-names: Jun-Meng
+  - family-names: Wu
+    given-names: Qiao-Feng
+repository-code: https://github.com/GJAGUOJUNAN/VirtualCell-BenchMaker-Code

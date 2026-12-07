@@ -1,0 +1,14 @@
+import ast,hashlib,importlib.util,json,os,time,types
+from pathlib import Path
+for k in ['OMP_NUM_THREADS','MKL_NUM_THREADS','OPENBLAS_NUM_THREADS','NUMBA_NUM_THREADS']:os.environ[k]='8'
+os.environ['TORCH_DEVICE_BACKEND_AUTOLOAD']='0';F=Path(__file__).resolve().parents[1];source=F/'code/gears_native_cpu_trial_v2.py';spec=importlib.util.spec_from_file_location('gears_cpu_training_probe',source);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);torch=m.torch;np=m.np
+main=next(n for n in ast.parse(source.read_text()).body if isinstance(n,ast.FunctionDef) and n.name=='main');body=next(n for n in main.body if isinstance(n,ast.Try)).body;prefix=[]
+for n in body:
+ if isinstance(n,ast.Expr) and isinstance(n.value,ast.Call) and ast.unparse(n.value.func)=='torch.manual_seed':break
+ if isinstance(n,ast.Assign) and any(isinstance(x,ast.Name) and x.id=='val' for x in n.targets):continue
+ prefix.append(n)
+e=dict(m.__dict__,a=types.SimpleNamespace(dataset='D029',seed=7128));exec(compile(ast.Module(body=prefix,type_ignores=[]),str(source),'exec'),e,e);torch.manual_seed(7128);model=m.GEARS_Model(dict(e['cfg'],device='cpu'));opt=torch.optim.Adam(model.parameters(),lr=.001,weight_decay=5e-4);rng=e['rng'];dur=[]
+for i in range(4):
+ model.train();tic=time.monotonic();ids=rng.choice(e['usable'],128);ls=e['labels'][ids].tolist();src=e['controls'][rng.integers(len(e['controls']),size=len(ids))];opt.zero_grad();pred=model(e['batch'](src,ls,'cpu'));loss=m.loss_fct(pred,torch.tensor(e['tr']['x'][ids]),['ctrl' if s=='control' else s for s in ls],ctrl=torch.tensor(e['controls'].mean(0)),dict_filter=e['filters'],direction_lambda=.1);assert torch.isfinite(loss);loss.backward();torch.nn.utils.clip_grad_value_(model.parameters(),1.);opt.step()
+ if i:dur.append(time.monotonic()-tic)
+sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest();train=Path(e['panel']['roles']['train']['path']);assert sha(train)==e['panel']['roles']['train']['sha256'];r=dict(status='TRAINING_ONLY_NATIVE_GEARS_CPU_THROUGHPUT_PROBE_COMPLETE',dataset='D029',timed_updates=len(dur),warmup_updates=1,median_native_update_seconds=float(np.median(dur)),train_usable_cells=len(e['usable']),genes=len(e['genes']),batch_size=128,cpu_resource_lease=m.GLOBAL_CPU_LEASE,cpu_source_sha256=sha(source),original_adapter_sha256=sha(F/'code/gears_native_trial.py'),train_panel_sha256=sha(train),public_go_prior_sha256=sha(e['prior_path']),formal_fit_or_score_count=0,scope='Native GEARS graph, direction loss, Adam and clip-value gradient updates. Training expression plus original public GO/target identity metadata only; no validation/test expression or quality measurement, no checkpoint/fit/score, no new NPU equivalence claim.',checked_unix=time.time());(F/'protocol/GEARS_native_CPU_throughput_probe.json').write_text(json.dumps(r,indent=2));print(json.dumps({k:v for k,v in r.items() if k!='cpu_resource_lease'}))

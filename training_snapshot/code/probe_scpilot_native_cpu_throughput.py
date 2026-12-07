@@ -1,0 +1,14 @@
+import importlib.util,json,os,time,hashlib
+from pathlib import Path
+for k in ['OMP_NUM_THREADS','MKL_NUM_THREADS','OPENBLAS_NUM_THREADS','NUMBA_NUM_THREADS']:os.environ[k]='8'
+os.environ['TORCH_DEVICE_BACKEND_AUTOLOAD']='0';F=Path(__file__).resolve().parents[1];source=F/'code/scpilot_native_cpu_trial_v3.py';spec=importlib.util.spec_from_file_location('scpilot_training_only_cpu_probe',source);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);torch=m.torch;np=m.np;torch.set_num_threads(8);torch.manual_seed(7128);np.random.seed(7128)
+sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest();panel=next(x for x in json.loads((F/'sources/Panel_Inventory.json').read_text()) if x['dataset']=='D054');p=Path(panel['roles']['train']['path']);assert sha(p)==panel['roles']['train']['sha256']
+with np.load(p,allow_pickle=False) as z:tr=dict(z)
+data=m.ad.AnnData(tr['x'].copy(),obs=m.pd.DataFrame({'condition':tr['label'],'context':tr['group'].astype(str)},index=tr['cell_id']),var=m.pd.DataFrame(index=tr['genes']));model=m.place(m.EGD_model(data.copy(),n_latent=100,n_layers=2,n_hidden=800,dropout_rate=.2,use_discriminator=True),'cpu');model.module.train();vae=list(model.module.z_encoder.parameters())+list(model.module.generator.parameters());dis=list(model.module.discriminator.parameters());ov=torch.optim.Adam(vae,lr=.001,eps=.01,weight_decay=1e-6);od=torch.optim.Adam(dis,lr=.001,eps=.01,weight_decay=1e-6);x=torch.tensor(tr['x']);durations=[]
+for step in range(25):
+ ids=torch.randperm(len(x))[:32];tic=time.monotonic();loss=model.module(x[ids])[-1];assert torch.isfinite(loss['VAE_loss']) and torch.isfinite(loss['dl']);ov.zero_grad(set_to_none=True);od.zero_grad(set_to_none=True);vp,vg,dp,dg=m.gradients(model.module,loss)
+ for p0,g in zip(vp,vg):p0.grad=g
+ for p0,g in zip(dp,dg):p0.grad=g
+ ov.step();od.step()
+ if step>=5:durations.append(time.monotonic()-tic)
+r=dict(status='TRAINING_ONLY_NATIVE_SCPILOT_CPU_THROUGHPUT_PROBE_COMPLETE',dataset='D054',cpu_timed_steps=len(durations),native_training_batch_size=min(32,len(x)),train_cells=len(x),genes=len(tr['genes']),cpu_median_native_update_seconds=float(np.median(durations)),cpu_resource_lease=m.GLOBAL_CPU_LEASE,cpu_source_sha256=sha(source),original_adapter_sha256=sha(F/'code/scpilot_native_trial.py'),train_panel_sha256=sha(Path(panel['roles']['train']['path'])),formal_training_or_scoring_count=0,scope='Native full800/100 EGD, both native losses/gradient parameter sets and separate Adam optimizers, training-only capacity probe. No validation or test expression, formal HPO, checkpoint or score. No CPU/NPU speed-equivalence or quality-selection claim.',checked_unix=time.time());(F/'protocol/scPILOT_native_CPU_throughput_probe.json').write_text(json.dumps(r,indent=2));print(json.dumps({k:v for k,v in r.items() if k!='cpu_resource_lease'}))

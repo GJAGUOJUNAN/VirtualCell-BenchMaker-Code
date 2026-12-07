@@ -1,0 +1,14 @@
+import ast,importlib.util,json,os,time,hashlib
+from pathlib import Path
+for k in ['OMP_NUM_THREADS','MKL_NUM_THREADS','OPENBLAS_NUM_THREADS','NUMBA_NUM_THREADS']:os.environ[k]='8'
+os.environ['TORCH_DEVICE_BACKEND_AUTOLOAD']='0'
+F=Path(__file__).resolve().parents[1];source=F/'code/scchronos_native_cpu_trial_v4.py';spec=importlib.util.spec_from_file_location('scchronos_cpu_training_probe',source);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);torch=m.torch;np=m.np;torch.set_num_threads(8);torch.manual_seed(7128);np.random.seed(7128);sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest();panel=next(x for x in json.loads((F/'sources/Panel_Inventory.json').read_text()) if x['dataset']=='D059');p=Path(panel['roles']['train']['path']);assert sha(p)==panel['roles']['train']['sha256'];tr=m.read(p)
+days=tr['label'].astype(int);train_days=sorted(np.unique(days).tolist());vocab={'<pad>':0,'<unk>':1,**{str(g):i+2 for i,g in enumerate(tr['genes'])}};tokens=m.make_gene_tokens(tr['x'],tr['genes'].tolist(),vocab,0,1,len(tr['genes']))[:3];task='two_forecasting';mode='past';dev='cpu';rng=np.random.default_rng(7128)
+main=next(n for n in ast.parse(source.read_text()).body if isinstance(n,ast.FunctionDef) and n.name=='main');body=next(n for n in main.body if isinstance(n,ast.Try)).body
+for n in body:
+ if isinstance(n,ast.FunctionDef) and n.name in ['construct','objective']:exec(compile(ast.Module(body=[n],type_ignores=[]),str(source),'exec'),dict(m.__dict__,**globals()),globals())
+model=construct(dev);opt=torch.optim.AdamW(model.parameters(),lr=2e-5,weight_decay=.03);dur=[]
+for i in range(4):
+ model.train();tic=time.monotonic();opt.zero_grad(set_to_none=True);batch=m.sample_episode(tokens,tr['x'],days,task,train_days,mode,2,32,1,128,128,rng,torch.device(dev),None,target_source='cells',context_source='cells');loss=objective(model,batch);assert torch.isfinite(loss);loss.backward();torch.nn.utils.clip_grad_norm_(model.parameters(),1.);opt.step()
+ if i:dur.append(time.monotonic()-tic)
+r=dict(status='TRAINING_ONLY_NATIVE_SCCHRONOS_CPU_THROUGHPUT_PROBE_COMPLETE',dataset='D059',timed_updates=len(dur),warmup_updates=1,median_native_update_seconds=float(np.median(dur)),train_cells=len(tr['x']),genes=len(tr['genes']),cpu_resource_lease=m.GLOBAL_CPU_LEASE,cpu_source_sha256=sha(source),original_adapter_sha256=sha(F/'code/scchronos_native_trial_v3.py'),train_panel_sha256=sha(p),formal_training_or_scoring_count=0,scope='Exact native training-only 256head12block network, FP64 weighted_ot Sinkhorn, AdamW and gradient clipping; no validation/test expression or formal fit/checkpoint/score, no CPU/NPU equivalence claim.',checked_unix=time.time());(F/'protocol/scChronos_native_CPU_throughput_probe.json').write_text(json.dumps(r,indent=2));print(json.dumps({k:v for k,v in r.items() if k!='cpu_resource_lease'}))

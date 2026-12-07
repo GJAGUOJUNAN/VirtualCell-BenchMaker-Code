@@ -1,0 +1,19 @@
+# Only source code, dependency/configuration files and code documentation belong here.
+*
+!*/
+!*.py
+!*.cjs
+!*.r
+!*.R
+!*.sh
+!*.js
+!*.ts
+!*.yaml
+!*.yml
+!requirements*.txt
+!README.md
+!ACCESS_POLICY.md
+!CITATION.cff
+!LICENSE*
+!COPYING*
+!.gitignore

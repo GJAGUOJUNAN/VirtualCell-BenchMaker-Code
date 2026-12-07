@@ -1,0 +1,54 @@
+absl-py==1.4.0
+adjustText==0.8
+anndata==0.7.6
+blosc2==2.5.1
+cached-property @ file:///home/conda/feedstock_root/build_artifacts/cached_property_1783242827500/work
+# Editable install with no version control (cellot==0.1)
+-e /home/gja/virtual_cell_benchmark/models/repos/CellOT/repo
+certifi @ file:///home/conda/feedstock_root/build_artifacts/certifi_1754231422783/work/certifi
+cloudpickle==3.1.2
+contextlib2==21.6.0
+cycler @ file:///home/conda/feedstock_root/build_artifacts/cycler_1733332471406/work
+h5py @ file:///home/conda/feedstock_root/build_artifacts/h5py_1666830122703/work
+joblib @ file:///home/conda/feedstock_root/build_artifacts/joblib_1748019130050/work
+kiwisolver @ file:///home/conda/feedstock_root/build_artifacts/kiwisolver_1725459542457/work
+llvmlite==0.39.1
+matplotlib @ file:///drone/src/build_artifacts/matplotlib-suite_1610602710207/work
+ml-collections==0.1.0
+msgpack==1.1.2
+natsort==8.4.0
+ndindex==1.10.1
+networkx==3.2.1
+numba @ file:///home/conda/feedstock_root/build_artifacts/numba_1680825443079/work
+numexpr==2.10.0
+numpy==1.22.4
+packaging==26.3
+pandas==1.2.5
+patsy==0.5.6
+pillow @ file:///home/conda/feedstock_root/build_artifacts/pillow_1751482174225/work
+pip @ file:///home/conda/feedstock_root/build_artifacts/pip_1753924886980/work
+py-cpuinfo==9.0.0
+pynndescent==0.5.8
+pyparsing @ file:///home/conda/feedstock_root/build_artifacts/bld/rattler-build_pyparsing_1753873557/work
+python-dateutil @ file:///home/conda/feedstock_root/build_artifacts/bld/rattler-build_python-dateutil_1751104122/work
+pytz @ file:///home/conda/feedstock_root/build_artifacts/pytz_1742920838005/work
+PyYAML==6.0.1
+scanpy==1.8.1
+scikit-learn @ file:///home/conda/feedstock_root/build_artifacts/scikit-learn_1652976699545/work
+scipy @ file:///home/conda/feedstock_root/build_artifacts/scipy_1667963313589/work
+seaborn==0.11.1
+setuptools==69.5.1
+sinfo==0.3.4
+six @ file:///home/conda/feedstock_root/build_artifacts/bld/rattler-build_six_1753199211/work
+statsmodels==0.13.5
+stdlib-list==0.12.0
+submitit==1.5.1
+tables==3.9.2
+threadpoolctl @ file:///home/conda/feedstock_root/build_artifacts/threadpoolctl_1741878222898/work
+torch==1.11.0
+tornado @ file:///home/conda/feedstock_root/build_artifacts/tornado_1754732261527/work
+tqdm==4.67.1
+typing_extensions==4.16.0
+umap-learn==0.5.3
+wheel==0.45.1
+xlrd==1.2.0

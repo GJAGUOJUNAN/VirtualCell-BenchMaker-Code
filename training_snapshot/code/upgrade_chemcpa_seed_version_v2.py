@@ -1,0 +1,10 @@
+import json,os,signal,subprocess,time,fcntl,hashlib
+from pathlib import Path
+F=Path(__file__).resolve().parents[1];state=json.loads((F/'chemCPA_Queue_Status.json').read_text());pid=state['pid'];argv=Path('/proc',str(pid),'cmdline').read_bytes().decode().split('\0');assert str(F/'code/chemcpa_cpu_queue_v1.py') in argv
+archive=F/'protocol'/('chemcpa_seed_version_upgrade_'+str(time.time_ns()));archive.mkdir();(archive/'old_queue.json').write_text(json.dumps(state,indent=2));(archive/'old_refresh_status.py').write_bytes((F/'code/refresh_status.py').read_bytes());(archive/'old_matrix_status.json').write_bytes((F/'Matrix96_Fair_Status.json').read_bytes());os.kill(pid,signal.SIGTERM)
+with (F/'protocol/status.lock').open('a') as lock:
+ fcntl.flock(lock,fcntl.LOCK_EX);p=F/'configs/current_trial_versions.json';versions=json.loads(p.read_text()) if p.exists() else {};versions['chemCPA']='_initseed_v2';tmp=p.with_suffix('.tmp');tmp.write_text(json.dumps(versions,indent=2));tmp.replace(p)
+ dest=F/'code/refresh_status.py';temp=dest.with_suffix('.tmp');temp.write_bytes((F/'code/refresh_status_initseed_v2.py').read_bytes());temp.replace(dest)
+env=os.environ.copy();env['TORCH_DEVICE_BACKEND_AUTOLOAD']='0'
+with (F/'logs/chemCPA_native_CPU_seed_v2_queue.log').open('a') as log:child=subprocess.Popen(['python3',str(F/'code/chemcpa_cpu_queue_v2.py'),'chemCPA'],stdout=log,stderr=subprocess.STDOUT,env=env,start_new_session=True)
+receipt=dict(old_supervisor=pid,new_supervisor=child.pid,old_live_training_children_preserved=True,old_artifacts_unchanged=True,current_suffix='_initseed_v2',initialization='Set requested Torch/NumPy seed AFTER native defaults resets seed0,BEFORE native constructor; save initial-state SHA.',ranking='Only current suffix counted for chemCPA; all older scores retained as raw artifacts. Final fairness review still required.',adapter_sha256=hashlib.sha256((F/'code/chemcpa_native_cpu_trial_v2.py').read_bytes()).hexdigest());(archive/'receipt.json').write_text(json.dumps(receipt,indent=2));print(json.dumps(receipt));subprocess.run(['python3',str(F/'code/refresh_status.py')],check=True)

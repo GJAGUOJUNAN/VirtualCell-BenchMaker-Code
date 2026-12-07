@@ -1,0 +1,2 @@
+# Optional dependency for rescoring the two completed validation studies.
+numpy==2.4.6
